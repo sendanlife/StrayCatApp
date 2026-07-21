@@ -1,72 +1,132 @@
-import React, { useState } from 'react';
-import { StyleSheet, View, Text, FlatList, Image, TouchableOpacity } from 'react-native';
-import { initialPosts, Post } from '../../data/mockData';
-import { Ionicons } from '@expo/vector-icons';
 import { useColorScheme } from '@/components/useColorScheme';
+import { Ionicons } from '@expo/vector-icons';
+import { useState } from 'react';
+import {
+  FlatList,
+  Image,
+  KeyboardAvoidingView,
+  Modal,
+  Platform,
+  StyleSheet,
+  Text,
+  TextInput,
+  TouchableOpacity,
+  View
+} from 'react-native';
+import { SafeAreaView } from 'react-native-safe-area-context';
 
-export default function CommunityScreen() {
-  const [posts, setPosts] = useState<Post[]>(initialPosts);
+// 1. Define what a Post looks like
+type Post = {
+  id: string;
+  author: string;
+  avatar: string;
+  content: string;
+  time: string;
+  likes: number;
+};
+
+// 2. Initial Mock Data for the feed
+const initialPosts: Post[] = [
+  {
+    id: '1',
+    author: 'karissaGoh',
+    avatar: 'https://i.pravatar.cc/150?u=charissa',
+    content: 'Just refilled the feeder at Woodlands Zone 1! The cats were very hungry today. 🐱',
+    time: '2 hours ago',
+    likes: 12,
+  },
+  {
+    id: '2',
+    author: 'MustafaShafik',
+    avatar: 'https://i.pravatar.cc/150?u=mustafa',
+    content: 'Has anyone seen the ginger tabby near Feeder C recently? Usually he is always there waiting for food.',
+    time: '5 hours ago',
+    likes: 4,
+  },
+  {
+    id: '3',
+    author: 'BongSiKai',
+    avatar: 'https://i.pravatar.cc/150?u=sikai',
+    content: 'Feeder B is empty again! I just refilled it, but we need more volunteers to keep up with the demand.',
+    time: '5 hours ago',
+    likes: 4,
+  },
+  {
+    id: '4',
+    author: 'LordHaveMercy',
+    avatar: 'https://i.pravatar.cc/150?u=javier',
+    content: 'I have some extra bags of dry food to donate to the community. Let me know if any zones are running low!',
+    time: '1 day ago',
+    likes: 28,
+  }
+];
+
+export default function NetworkScreen() {
   const colorScheme = useColorScheme() ?? 'light';
   const isDark = colorScheme === 'dark';
 
-  const handleLike = (id: string) => {
-    setPosts(posts.map(post => post.id === id ? { ...post, likes: post.likes + 1 } : post));
+  const [posts, setPosts] = useState<Post[]>(initialPosts);
+  const [isModalVisible, setIsModalVisible] = useState(false);
+  const [newPostContent, setNewPostContent] = useState('');
+
+  // 3. Logic to handle creating a new post
+  const handleCreatePost = () => {
+    if (newPostContent.trim() === '') return;
+
+    const newPost: Post = {
+      id: Date.now().toString(),
+      author: 'HweiChong', // Sets you as the default logged-in author
+      avatar: 'https://i.pravatar.cc/150?u=huizhong', 
+      content: newPostContent.trim(),
+      time: 'Just now',
+      likes: 0,
+    };
+
+    // Add the new post to the very top of the list
+    setPosts([newPost, ...posts]);
+    
+    // Reset and close the modal
+    setNewPostContent('');
+    setIsModalVisible(false);
   };
 
-  const handleUpvote = (id: string) => {
-    setPosts(posts.map(post => post.id === id ? { ...post, upvotes: post.upvotes + 1 } : post));
-  };
-
-  const handleDownvote = (id: string) => {
-    setPosts(posts.map(post => post.id === id ? { ...post, downvotes: post.downvotes + 1 } : post));
-  };
-
+  // 4. How each individual post card looks
   const renderPost = ({ item }: { item: Post }) => (
-    <View style={[styles.postCard, isDark ? styles.darkCard : styles.lightCard]}>
-      {/* Header */}
+    <View style={[styles.card, isDark ? styles.darkCard : styles.lightCard]}>
       <View style={styles.postHeader}>
         <Image source={{ uri: item.avatar }} style={styles.avatar} />
-        <View>
+        <View style={styles.authorInfo}>
           <Text style={[styles.authorName, isDark && styles.darkText]}>{item.author}</Text>
-          <Text style={styles.timeAgo}>{item.timeAgo}</Text>
+          <Text style={styles.postTime}>{item.time}</Text>
         </View>
+        <TouchableOpacity>
+          <Ionicons name="ellipsis-horizontal" size={20} color={isDark ? '#888' : '#aaa'} />
+        </TouchableOpacity>
       </View>
-
-      {/* Content */}
+      
       <Text style={[styles.postContent, isDark && styles.darkText]}>{item.content}</Text>
-      {item.image && (
-        <Image source={{ uri: item.image }} style={styles.postImage} resizeMode="cover" />
-      )}
-
-      {/* Actions */}
-      <View style={styles.actionRow}>
-        <TouchableOpacity style={styles.actionBtn} onPress={() => handleLike(item.id)}>
-          <Ionicons name="heart-outline" size={24} color={isDark ? '#E0E0E0' : '#333'} />
-          <Text style={[styles.actionText, isDark && styles.darkText]}>{item.likes}</Text>
+      
+      <View style={styles.postFooter}>
+        <TouchableOpacity style={styles.actionButton}>
+          <Ionicons name="heart-outline" size={20} color={isDark ? '#aaa' : '#666'} />
+          <Text style={[styles.actionText, isDark && { color: '#aaa' }]}>{item.likes}</Text>
         </TouchableOpacity>
-
-        <TouchableOpacity style={styles.actionBtn}>
-          <Ionicons name="chatbubble-outline" size={22} color={isDark ? '#E0E0E0' : '#333'} />
-          <Text style={[styles.actionText, isDark && styles.darkText]}>{item.comments}</Text>
+        <TouchableOpacity style={styles.actionButton}>
+          <Ionicons name="chatbubble-outline" size={18} color={isDark ? '#aaa' : '#666'} />
+          <Text style={[styles.actionText, isDark && { color: '#aaa' }]}>Reply</Text>
         </TouchableOpacity>
-
-        <View style={styles.voteGroup}>
-          <TouchableOpacity onPress={() => handleUpvote(item.id)} style={styles.voteBtn}>
-            <Ionicons name="arrow-up-circle-outline" size={26} color="#4CAF50" />
-            <Text style={[styles.actionText, isDark && styles.darkText]}>{item.upvotes}</Text>
-          </TouchableOpacity>
-          <TouchableOpacity onPress={() => handleDownvote(item.id)} style={styles.voteBtn}>
-            <Ionicons name="arrow-down-circle-outline" size={26} color="#F44336" />
-            <Text style={[styles.actionText, isDark && styles.darkText]}>{item.downvotes}</Text>
-          </TouchableOpacity>
-        </View>
       </View>
     </View>
   );
 
   return (
-    <View style={[styles.container, isDark ? styles.darkContainer : styles.lightContainer]}>
-      <Text style={[styles.header, isDark && styles.darkText]}>Community Board</Text>
+    <SafeAreaView style={[styles.container, isDark ? { backgroundColor: '#121212' } : { backgroundColor: '#f5f5f5' }]}>
+      
+      <View style={styles.header}>
+        <Text style={[styles.headerTitle, isDark && styles.darkText]}>Community Network</Text>
+      </View>
+
+      {/* The Feed */}
       <FlatList
         data={posts}
         keyExtractor={(item) => item.id}
@@ -74,124 +134,119 @@ export default function CommunityScreen() {
         contentContainerStyle={styles.listContent}
         showsVerticalScrollIndicator={false}
       />
-      {/* Floating Action Button */}
-      <TouchableOpacity style={styles.fab}>
-        <Ionicons name="add" size={30} color="white" />
+
+      {/* Floating Action Button (+) */}
+      <TouchableOpacity 
+        style={styles.fab} 
+        onPress={() => setIsModalVisible(true)}
+      >
+        <Ionicons name="add" size={32} color="white" />
       </TouchableOpacity>
-    </View>
+
+      {/* Create Post Modal */}
+      <Modal
+        visible={isModalVisible}
+        animationType="slide"
+        presentationStyle="pageSheet" // Gives it that nice iOS slide-up card look
+        onRequestClose={() => setIsModalVisible(false)}
+      >
+        <KeyboardAvoidingView 
+          behavior={Platform.OS === "ios" ? "padding" : "height"}
+          style={[styles.modalContainer, isDark ? { backgroundColor: '#1E1E1E' } : { backgroundColor: '#fff' }]}
+        >
+          <View style={[styles.modalHeader, isDark && { borderBottomColor: '#333' }]}>
+            <TouchableOpacity onPress={() => setIsModalVisible(false)}>
+              <Text style={styles.cancelButton}>Cancel</Text>
+            </TouchableOpacity>
+            <Text style={[styles.modalTitle, isDark && styles.darkText]}>New Post</Text>
+            <TouchableOpacity 
+              onPress={handleCreatePost}
+              disabled={newPostContent.trim() === ''} // Disable if text is empty
+            >
+              <Text style={[
+                styles.postButton, 
+                newPostContent.trim() === '' && styles.postButtonDisabled
+              ]}>
+                Post
+              </Text>
+            </TouchableOpacity>
+          </View>
+
+          <TextInput
+            style={[styles.input, isDark && styles.darkInput]}
+            placeholder="Share an update with the community..."
+            placeholderTextColor={isDark ? '#888' : '#999'}
+            multiline
+            autoFocus
+            value={newPostContent}
+            onChangeText={setNewPostContent}
+          />
+        </KeyboardAvoidingView>
+      </Modal>
+
+    </SafeAreaView>
   );
 }
 
 const styles = StyleSheet.create({
-  container: {
-    flex: 1,
-  },
-  lightContainer: {
-    backgroundColor: '#F5F5F5',
-  },
-  darkContainer: {
-    backgroundColor: '#121212',
-  },
-  header: {
-    fontSize: 24,
-    fontWeight: 'bold',
-    marginHorizontal: 20,
-    marginTop: 60,
-    marginBottom: 10,
-  },
-  listContent: {
-    padding: 15,
-    paddingBottom: 100, // For FAB
-  },
-  postCard: {
-    borderRadius: 20,
-    marginBottom: 20,
-    padding: 15,
-    elevation: 3,
-    shadowColor: '#000',
-    shadowOffset: { width: 0, height: 2 },
-    shadowOpacity: 0.1,
-    shadowRadius: 5,
-  },
-  lightCard: {
-    backgroundColor: 'white',
-  },
-  darkCard: {
-    backgroundColor: '#1E1E1E',
-  },
-  postHeader: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    marginBottom: 10,
-  },
-  avatar: {
-    width: 40,
-    height: 40,
-    borderRadius: 20,
-    marginRight: 10,
-  },
-  authorName: {
-    fontSize: 16,
-    fontWeight: 'bold',
-  },
-  darkText: {
-    color: '#E0E0E0',
-  },
-  timeAgo: {
-    fontSize: 12,
-    color: '#888',
-  },
-  postContent: {
-    fontSize: 15,
-    lineHeight: 22,
-    marginBottom: 15,
-  },
-  postImage: {
-    width: '100%',
-    height: 200,
-    borderRadius: 15,
-    marginBottom: 15,
-  },
-  actionRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    borderTopWidth: 1,
-    borderTopColor: '#eee',
-    paddingTop: 10,
-  },
-  actionBtn: {
-    flexDirection: 'row',
-    alignItems: 'center',
-  },
-  actionText: {
-    marginLeft: 5,
-    fontSize: 14,
-    fontWeight: '600',
-  },
-  voteGroup: {
-    flexDirection: 'row',
-    alignItems: 'center',
-  },
-  voteBtn: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    marginLeft: 15,
-  },
+  container: { flex: 1 },
+  header: { paddingHorizontal: 16, paddingTop: 10, paddingBottom: 16 },
+  headerTitle: { fontSize: 24, fontWeight: 'bold' },
+  listContent: { paddingHorizontal: 16, paddingBottom: 100 }, // Extra padding at bottom so FAB doesn't block last post
+  
+  // Post Card Styles
+  card: { padding: 16, borderRadius: 16, marginBottom: 16, elevation: 2, shadowColor: '#000', shadowOffset: { width: 0, height: 1 }, shadowOpacity: 0.1, shadowRadius: 3 },
+  lightCard: { backgroundColor: 'white' },
+  darkCard: { backgroundColor: '#1E1E1E' },
+  darkText: { color: '#E0E0E0' },
+  postHeader: { flexDirection: 'row', alignItems: 'center', marginBottom: 12 },
+  avatar: { width: 40, height: 40, borderRadius: 20, marginRight: 12, backgroundColor: '#eee' },
+  authorInfo: { flex: 1 },
+  authorName: { fontSize: 16, fontWeight: 'bold' },
+  postTime: { fontSize: 12, color: '#888', marginTop: 2 },
+  postContent: { fontSize: 15, lineHeight: 22, color: '#333', marginBottom: 16 },
+  postFooter: { flexDirection: 'row', alignItems: 'center', borderTopWidth: 1, borderTopColor: 'rgba(150,150,150,0.1)', paddingTop: 12 },
+  actionButton: { flexDirection: 'row', alignItems: 'center', marginRight: 24 },
+  actionText: { marginLeft: 6, fontSize: 14, color: '#666', fontWeight: '500' },
+  
+  // Floating Action Button (FAB)
   fab: {
     position: 'absolute',
-    bottom: 20,
-    right: 20,
+    bottom: 24,
+    right: 24,
+    backgroundColor: '#FF8A65',
     width: 60,
     height: 60,
     borderRadius: 30,
-    backgroundColor: '#FF8A65',
-    alignItems: 'center',
     justifyContent: 'center',
-    elevation: 10,
+    alignItems: 'center',
+    elevation: 5,
     shadowColor: '#000',
     shadowOffset: { width: 0, height: 4 },
     shadowOpacity: 0.3,
-    shadowRadius: 5,
-  }
+    shadowRadius: 4,
+  },
+
+  // Modal Styles
+  modalContainer: { flex: 1 },
+  modalHeader: { 
+    flexDirection: 'row', 
+    justifyContent: 'space-between', 
+    alignItems: 'center', 
+    padding: 16, 
+    borderBottomWidth: 1, 
+    borderBottomColor: '#eee' 
+  },
+  cancelButton: { fontSize: 16, color: '#888' },
+  modalTitle: { fontSize: 16, fontWeight: 'bold' },
+  postButton: { fontSize: 16, fontWeight: 'bold', color: '#FF8A65' },
+  postButtonDisabled: { color: '#FF8A6550' }, // Faded out when empty
+  input: {
+    flex: 1,
+    padding: 20,
+    fontSize: 18,
+    textAlignVertical: 'top', // Ensures text starts at the top of the input on Android
+    color: '#000',
+  },
+  darkInput: { color: '#E0E0E0' },
 });

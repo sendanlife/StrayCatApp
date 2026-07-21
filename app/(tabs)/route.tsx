@@ -1,10 +1,16 @@
-import React, { useState, useRef, useCallback } from 'react';
-import { StyleSheet, View, Text, TouchableOpacity } from 'react-native';
+import { useColorScheme } from '@/components/useColorScheme';
+import { Ionicons } from '@expo/vector-icons';
+import { useLocalSearchParams, useRouter } from 'expo-router';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
+import { Dimensions, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
 import { WebView } from 'react-native-webview';
 import { useFeeders } from '../../context/FeederContext';
 import { Feeder } from '../../data/mockData';
-import { Ionicons } from '@expo/vector-icons';
-import { useColorScheme } from '@/components/useColorScheme';
+
+const { width, height } = Dimensions.get('window');
+
+const MOCK_USER_LAT = 1.4385;
+const MOCK_USER_LNG = 103.7850;
 
 const getMarkerColor = (fullness: number, isAvailable: boolean) => {
   if (!isAvailable) return '#9E9E9E';
@@ -14,64 +20,60 @@ const getMarkerColor = (fullness: number, isAvailable: boolean) => {
   return '#4CAF50';
 };
 
-const MOCK_USER = { latitude: 1.3450, longitude: 103.8250 };
-
-const buildRouteHTML = (feeders: Feeder[], selectedId: string | null, isDark: boolean) => {
+// We added 'autoStart' to this function to handle direct routing from the Feeders List
+const buildRoutingMapHTML = (feeders: Feeder[], destination: Feeder | null, isDark: boolean, autoStart: boolean) => {
   const tileUrl = isDark
     ? 'https://{s}.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}{r}.png'
     : 'https://{s}.basemaps.cartocdn.com/rastertiles/voyager/{z}/{x}/{y}{r}.png';
 
-  const selected = feeders.find(f => f.id === selectedId);
-
-  const feedersJS = feeders
-    .filter(f => f.isAvailable)
-    .map(f => {
+  const markersJS = feeders
+    .map((f) => {
       const color = getMarkerColor(f.fullness, f.isAvailable);
-      const isSelected = f.id === selectedId;
-      const size = isSelected ? 34 : 24;
-      const border = isSelected ? '3px solid #FF8A65' : '2px solid white';
+      const opacity = f.isAvailable ? 1 : 0.4;
       return `
         (function(){
           var icon = L.divIcon({
             className: 'custom-marker',
-            html: '<div style="background:${color};width:${size}px;height:${size}px;border-radius:50%;border:${border};display:flex;align-items:center;justify-content:center;box-shadow:0 2px 8px rgba(0,0,0,0.4);font-size:${isSelected ? 14 : 10}px;color:white;transition:all 0.2s;">🐾</div>',
-            iconSize: [${size}, ${size}],
-            iconAnchor: [${size/2}, ${size/2}]
+            html: '<div style="background:${color};width:28px;height:28px;border-radius:50%;border:3px solid white;display:flex;align-items:center;justify-content:center;box-shadow:0 2px 6px rgba(0,0,0,0.35);opacity:${opacity};font-size:12px;color:white;font-weight:bold;">${f.isAvailable ? '🐾' : '✖'}</div>',
+            iconSize: [28, 28],
+            iconAnchor: [14, 14]
           });
-          L.marker([${f.latitude}, ${f.longitude}], {icon: icon})
-            .on('click', function(){ window.ReactNativeWebView.postMessage(JSON.stringify({type:'select', id:'${f.id}'})); })
-            .addTo(map);
+          var marker = L.marker([${f.latitude}, ${f.longitude}], {icon: icon});
+          marker.on('click', function(){ window.ReactNativeWebView.postMessage(JSON.stringify({type:'select', id:'${f.id}'})); });
+          markers.addLayer(marker);
         })();
       `;
-    }).join('\n');
+    })
+    .join('\n');
 
-  // Build a mock curved route using intermediate waypoints
   let routeJS = '';
-  if (selected) {
-    const startLat = MOCK_USER.latitude;
-    const startLng = MOCK_USER.longitude;
-    const endLat = selected.latitude;
-    const endLng = selected.longitude;
-    // Generate waypoints for a more realistic looking route
-    const numPoints = 8;
-    const points: string[] = [`[${startLat}, ${startLng}]`];
-    for (let i = 1; i < numPoints; i++) {
-      const t = i / numPoints;
-      const lat = startLat + (endLat - startLat) * t + (Math.random() - 0.5) * 0.005;
-      const lng = startLng + (endLng - startLng) * t + (Math.random() - 0.5) * 0.005;
-      points.push(`[${lat}, ${lng}]`);
-    }
-    points.push(`[${endLat}, ${endLng}]`);
+  if (destination) {
+    // We establish the functions inside the map so React Native can trigger them silently later
+    routeJS += `
+      var destIcon = L.divIcon({
+        className: 'custom-marker',
+        html: '<div style="background:#FF8A65;width:34px;height:34px;border-radius:50%;border:3px solid white;display:flex;align-items:center;justify-content:center;box-shadow:0 0 12px rgba(0,0,0,0.6);font-size:16px;">📍</div>',
+        iconSize: [34, 34], iconAnchor: [17, 17]
+      });
+      L.marker([${destination.latitude}, ${destination.longitude}], {icon: destIcon}).addTo(map);
 
-    routeJS = `
-      L.polyline([${points.join(',')}], {
-        color: '#FF8A65',
-        weight: 5,
-        opacity: 0.85,
-        dashArray: '12 8',
-        lineJoin: 'round',
-        lineCap: 'round'
-      }).addTo(map);
+      window.routePolyline = L.polyline(
+        [ [${MOCK_USER_LAT}, ${MOCK_USER_LNG}], [${destination.latitude}, ${destination.longitude}] ], 
+        {color: '#FF8A65', weight: 5, dashArray: '10, 10'}
+      );
+
+      window.startNav = function() {
+        window.routePolyline.addTo(map);
+        map.fitBounds(window.routePolyline.getBounds(), { padding: [50, 50] });
+      };
+
+      window.stopNav = function() {
+        window.routePolyline.remove();
+        map.setView([${destination.latitude}, ${destination.longitude}], 15);
+      };
+
+      // If opening directly from the Feeders list, start immediately. Otherwise, just look at the pin.
+      ${autoStart ? 'window.startNav();' : `map.setView([${destination.latitude}, ${destination.longitude}], 15);`}
     `;
   }
 
@@ -81,39 +83,60 @@ const buildRouteHTML = (feeders: Feeder[], selectedId: string | null, isDark: bo
 <head>
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
   <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
+  <link rel="stylesheet" href="https://unpkg.com/leaflet.markercluster@1.5.3/dist/MarkerCluster.css" />
+  <link rel="stylesheet" href="https://unpkg.com/leaflet.markercluster@1.5.3/dist/MarkerCluster.Default.css" />
   <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+  <script src="https://unpkg.com/leaflet.markercluster@1.5.3/dist/leaflet.markercluster.js"></script>
   <style>
     * { margin: 0; padding: 0; }
     html, body, #map { width: 100%; height: 100%; }
     .custom-marker { background: transparent !important; border: none !important; }
+    .marker-cluster-small { background-color: rgba(255,138,101,0.6); }
+    .marker-cluster-small div { background-color: rgba(255,138,101,0.9); }
+    .marker-cluster-medium { background-color: rgba(255,138,101,0.6); }
+    .marker-cluster-medium div { background-color: rgba(255,138,101,0.9); }
+    .marker-cluster-large { background-color: rgba(255,87,34,0.6); }
+    .marker-cluster-large div { background-color: rgba(255,87,34,0.9); }
+    .marker-cluster div { width: 32px; height: 32px; margin-left: 4px; margin-top: 4px; text-align: center; border-radius: 50%; font: 13px "Inter", "Helvetica Neue", Arial, sans-serif; color: white; font-weight: bold; line-height: 32px; }
+    .marker-cluster { background-clip: padding-box; border-radius: 50%; }
   </style>
 </head>
 <body>
   <div id="map"></div>
   <script>
     var map = L.map('map', {
-      center: [1.3521, 103.8198],
-      zoom: 12,
+      center: [${MOCK_USER_LAT}, ${MOCK_USER_LNG}],
+      zoom: 14,
       zoomControl: false,
-      attributionControl: false,
-      maxBounds: [[1.15, 103.55], [1.50, 104.10]],
-      minZoom: 11
+      attributionControl: false
     });
     L.tileLayer('${tileUrl}', { maxZoom: 19 }).addTo(map);
 
-    // User location marker
     var userIcon = L.divIcon({
       className: 'custom-marker',
-      html: '<div style="background:#2979FF;width:32px;height:32px;border-radius:50%;border:3px solid white;display:flex;align-items:center;justify-content:center;box-shadow:0 0 12px rgba(41,121,255,0.6);font-size:16px;">📍</div>',
-      iconSize: [32, 32],
-      iconAnchor: [16, 16]
+      html: '<div style="background:#2979FF;width:24px;height:24px;border-radius:50%;border:3px solid white;box-shadow:0 0 10px rgba(0,0,0,0.5);"></div>',
+      iconSize: [24, 24], iconAnchor: [12, 12]
     });
-    L.marker([${MOCK_USER.latitude}, ${MOCK_USER.longitude}], {icon: userIcon}).addTo(map);
+    L.marker([${MOCK_USER_LAT}, ${MOCK_USER_LNG}], {icon: userIcon}).addTo(map);
 
-    // Feeder markers
-    ${feedersJS}
+    var markers = L.markerClusterGroup({
+      maxClusterRadius: 50,
+      spiderfyOnMaxZoom: true,
+      showCoverageOnHover: false,
+      zoomToBoundsOnClick: true,
+      iconCreateFunction: function(cluster) {
+        var count = cluster.getChildCount();
+        var size = count < 10 ? 'small' : count < 30 ? 'medium' : 'large';
+        return L.divIcon({
+          html: '<div>' + count + '</div>',
+          className: 'marker-cluster marker-cluster-' + size,
+          iconSize: L.point(40, 40)
+        });
+      }
+    });
 
-    // Route polyline
+    ${markersJS}
+    map.addLayer(markers);
     ${routeJS}
 
     map.on('click', function() {
@@ -126,38 +149,89 @@ const buildRouteHTML = (feeders: Feeder[], selectedId: string | null, isDark: bo
 };
 
 export default function RouteScreen() {
-  const { feeders } = useFeeders();
-  const [selectedId, setSelectedId] = useState<string | null>(null);
+  const params = useLocalSearchParams();
+  const router = useRouter();
   const colorScheme = useColorScheme() ?? 'light';
   const isDark = colorScheme === 'dark';
+  
+  const { feeders } = useFeeders();
+  const webviewRef = useRef<WebView>(null);
+  
+  const [selectedFeederId, setSelectedFeederId] = useState<string | null>(null);
+  const [isNavigating, setIsNavigating] = useState(false);
+  const autoStartParam = params.autoStart === 'true';
 
-  const selectedFeeder = feeders.find(f => f.id === selectedId) || null;
+  useEffect(() => {
+    if (params.destinationId) {
+      const targetFeeder = feeders.find(f => f.name === params.destinationId);
+      if (targetFeeder) {
+        setSelectedFeederId(targetFeeder.id);
+        setIsNavigating(autoStartParam);
+      }
+    }
+  }, [params.destinationId, autoStartParam, feeders]);
 
-  // Estimate mock distance
-  const getMockDistance = (feeder: Feeder) => {
-    const dLat = feeder.latitude - MOCK_USER.latitude;
-    const dLng = feeder.longitude - MOCK_USER.longitude;
-    const km = Math.sqrt(dLat * dLat + dLng * dLng) * 111;
-    return km.toFixed(1);
-  };
+  const initialFeeders = useRef(feeders).current;
+
+  // Notice that 'isNavigating' is completely removed from the dependencies here!
+  const html = React.useMemo(() => {
+    const targetFeeder = initialFeeders.find(f => f.id === selectedFeederId) || null;
+    return buildRoutingMapHTML(initialFeeders, targetFeeder, isDark, autoStartParam);
+  }, [selectedFeederId, isDark, autoStartParam]);
+
+  const selectedFeeder = feeders.find(f => f.id === selectedFeederId) || null;
 
   const handleMessage = useCallback((event: any) => {
     try {
       const data = JSON.parse(event.nativeEvent.data);
       if (data.type === 'select') {
-        setSelectedId(data.id);
+        setSelectedFeederId(data.id);
+        setIsNavigating(false); 
       } else if (data.type === 'deselect') {
-        setSelectedId(null);
+        setSelectedFeederId(null);
+        setIsNavigating(false);
       }
     } catch (e) {}
   }, []);
 
-  const html = buildRouteHTML(feeders, selectedId, isDark);
+  const handleClose = () => {
+    setSelectedFeederId(null);
+    setIsNavigating(false);
+    router.setParams({ mapId: '', destinationId: '', autoStart: '' });
+  };
+
+  const handleResetMap = () => {
+    handleClose(); 
+    webviewRef.current?.injectJavaScript(`
+      map.flyTo([${MOCK_USER_LAT}, ${MOCK_USER_LNG}], 14, { duration: 1 }); 
+      true;
+    `);
+  };
+
+  // --- NEW: Seamlessly inject Javascript instead of reloading the HTML! ---
+  const handleStartNav = () => {
+    setIsNavigating(true);
+    webviewRef.current?.injectJavaScript(`
+      if (window.startNav) window.startNav();
+      true;
+    `);
+  };
+
+  const handleStopNav = () => {
+    setIsNavigating(false);
+    webviewRef.current?.injectJavaScript(`
+      if (window.stopNav) window.stopNav();
+      true;
+    `);
+  };
 
   return (
-    <View style={styles.container}>
+    <View style={[styles.container, isDark ? { backgroundColor: '#121212' } : { backgroundColor: '#f5f5f5' }]}>
+      
+      {/* Notice we removed 'isNavigating' from the key to prevent the flicker! */}
       <WebView
-        key={selectedId || 'none'} // Force re-render on selection change to redraw polyline
+        key={`map-${selectedFeederId || 'default'}`}
+        ref={webviewRef}
         style={styles.map}
         originWhitelist={['*']}
         source={{ html }}
@@ -168,7 +242,13 @@ export default function RouteScreen() {
         scrollEnabled={false}
       />
 
-      {/* Bottom Panel */}
+      <TouchableOpacity 
+        style={[styles.resetBtn, isDark ? styles.darkCard : styles.lightCard]} 
+        onPress={handleResetMap}
+      >
+        <Ionicons name="locate" size={24} color={isDark ? '#E0E0E0' : '#444'} />
+      </TouchableOpacity>
+
       <View style={[styles.panel, isDark ? styles.darkCard : styles.lightCard]}>
         {selectedFeeder ? (
           <>
@@ -177,25 +257,38 @@ export default function RouteScreen() {
               <View style={{ marginLeft: 10, flex: 1 }}>
                 <Text style={[styles.panelTitle, isDark && styles.darkText]}>{selectedFeeder.name}</Text>
                 <Text style={[styles.panelSub, isDark && { color: '#aaa' }]}>
-                  ~{getMockDistance(selectedFeeder)} km · Est. {Math.max(5, Math.round(parseFloat(getMockDistance(selectedFeeder)) * 12))} mins walk
+                   Est. 2 mins walk
                 </Text>
               </View>
-              <TouchableOpacity onPress={() => setSelectedId(null)}>
+              <TouchableOpacity onPress={handleClose}>
                 <Ionicons name="close-circle" size={26} color={isDark ? '#aaa' : '#999'} />
               </TouchableOpacity>
             </View>
 
-            <TouchableOpacity style={styles.startBtn} onPress={() => alert('Starting navigation...')}>
-              <Ionicons name="navigate" size={22} color="white" />
-              <Text style={styles.startBtnText}>Start Navigation</Text>
-            </TouchableOpacity>
+            {isNavigating ? (
+              <TouchableOpacity 
+                style={[styles.startBtn, { backgroundColor: '#F44336' }]} 
+                onPress={handleStopNav}
+              >
+                <Ionicons name="close" size={22} color="white" />
+                <Text style={styles.startBtnText}>Stop Navigation</Text>
+              </TouchableOpacity>
+            ) : (
+              <TouchableOpacity 
+                style={styles.startBtn} 
+                onPress={handleStartNav}
+              >
+                <Ionicons name="navigate" size={22} color="white" />
+                <Text style={styles.startBtnText}>Start Live Navigation</Text>
+              </TouchableOpacity>
+            )}
           </>
         ) : (
           <View style={styles.emptyState}>
             <Ionicons name="map-outline" size={36} color={isDark ? '#555' : '#bbb'} />
             <Text style={[styles.emptyTitle, isDark && styles.darkText]}>Select a Destination</Text>
             <Text style={[styles.emptySub, isDark && { color: '#888' }]}>
-              Tap any feeder on the map to find the route there.
+              Tap any feeder pin on the map to generate a walking route.
             </Text>
           </View>
         )}
@@ -205,75 +298,31 @@ export default function RouteScreen() {
 }
 
 const styles = StyleSheet.create({
-  container: {
-    flex: 1,
-  },
-  map: {
-    flex: 1,
+  container: { flex: 1 },
+  map: { flex: 1 },
+  resetBtn: {
+    position: 'absolute', top: 50, left: 12, width: 44, height: 44, borderRadius: 22,
+    alignItems: 'center', justifyContent: 'center', elevation: 5,
+    shadowColor: '#000', shadowOffset: { width: 0, height: 2 },
+    shadowOpacity: 0.25, shadowRadius: 3.84,
   },
   panel: {
-    position: 'absolute',
-    bottom: 10,
-    left: 12,
-    right: 12,
-    padding: 18,
-    borderRadius: 20,
-    elevation: 10,
-    shadowColor: '#000',
-    shadowOffset: { width: 0, height: -3 },
-    shadowOpacity: 0.2,
-    shadowRadius: 10,
+    position: 'absolute', bottom: 10, left: 12, right: 12, padding: 18,
+    borderRadius: 20, elevation: 10, shadowColor: '#000',
+    shadowOffset: { width: 0, height: -3 }, shadowOpacity: 0.2, shadowRadius: 10,
   },
-  lightCard: {
-    backgroundColor: 'white',
-  },
-  darkCard: {
-    backgroundColor: '#1E1E1E',
-  },
-  darkText: {
-    color: '#E0E0E0',
-  },
-  panelHeader: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    marginBottom: 14,
-  },
-  panelTitle: {
-    fontSize: 17,
-    fontWeight: 'bold',
-  },
-  panelSub: {
-    fontSize: 13,
-    color: '#666',
-    marginTop: 2,
-  },
+  lightCard: { backgroundColor: 'white' },
+  darkCard: { backgroundColor: '#1E1E1E' },
+  darkText: { color: '#E0E0E0' },
+  panelHeader: { flexDirection: 'row', alignItems: 'center', marginBottom: 14 },
+  panelTitle: { fontSize: 17, fontWeight: 'bold' },
+  panelSub: { fontSize: 13, color: '#666', marginTop: 2 },
   startBtn: {
-    backgroundColor: '#FF8A65',
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'center',
-    padding: 14,
-    borderRadius: 14,
+    backgroundColor: '#FF8A65', flexDirection: 'row', alignItems: 'center',
+    justifyContent: 'center', padding: 14, borderRadius: 14,
   },
-  startBtnText: {
-    color: 'white',
-    fontSize: 17,
-    fontWeight: 'bold',
-    marginLeft: 8,
-  },
-  emptyState: {
-    alignItems: 'center',
-    paddingVertical: 16,
-  },
-  emptyTitle: {
-    fontSize: 18,
-    fontWeight: 'bold',
-    marginTop: 8,
-  },
-  emptySub: {
-    fontSize: 14,
-    color: '#999',
-    marginTop: 4,
-    textAlign: 'center',
-  },
+  startBtnText: { color: 'white', fontSize: 17, fontWeight: 'bold', marginLeft: 8 },
+  emptyState: { alignItems: 'center', paddingVertical: 16 },
+  emptyTitle: { fontSize: 18, fontWeight: 'bold', marginTop: 8 },
+  emptySub: { fontSize: 14, color: '#999', marginTop: 4, textAlign: 'center' },
 });

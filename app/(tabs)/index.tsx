@@ -1,10 +1,11 @@
-import React, { useState, useRef, useCallback } from 'react';
-import { StyleSheet, View, Text, TouchableOpacity, Dimensions } from 'react-native';
+import { useColorScheme } from '@/components/useColorScheme';
+import { Ionicons } from '@expo/vector-icons';
+import { useRouter } from 'expo-router';
+import React, { useCallback, useRef, useState } from 'react';
+import { Dimensions, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
 import { WebView } from 'react-native-webview';
 import { useFeeders } from '../../context/FeederContext';
 import { Feeder } from '../../data/mockData';
-import { Ionicons } from '@expo/vector-icons';
-import { useColorScheme } from '@/components/useColorScheme';
 
 const { width, height } = Dimensions.get('window');
 
@@ -14,13 +15,6 @@ const getMarkerColor = (fullness: number, isAvailable: boolean) => {
   if (fullness < 50) return '#FFC107';
   if (fullness < 80) return '#2196F3';
   return '#4CAF50';
-};
-
-const getMarkerEmoji = (fullness: number) => {
-  if (fullness < 20) return '🔴';
-  if (fullness < 50) return '🟡';
-  if (fullness < 80) return '🔵';
-  return '🟢';
 };
 
 const buildMapHTML = (feeders: Feeder[], isDark: boolean) => {
@@ -103,10 +97,8 @@ const buildMapHTML = (feeders: Feeder[], isDark: boolean) => {
     });
 
     ${markersJS}
-
     map.addLayer(markers);
 
-    // Deselect on map click
     map.on('click', function() {
       window.ReactNativeWebView.postMessage(JSON.stringify({type:'deselect'}));
     });
@@ -118,24 +110,51 @@ const buildMapHTML = (feeders: Feeder[], isDark: boolean) => {
 
 export default function MapScreen() {
   const { feeders } = useFeeders();
-  const [selectedFeeder, setSelectedFeeder] = useState<Feeder | null>(null);
+  const [selectedFeederId, setSelectedFeederId] = useState<string | null>(null);
   const colorScheme = useColorScheme() ?? 'light';
   const isDark = colorScheme === 'dark';
   const webviewRef = useRef<WebView>(null);
+  const router = useRouter();
+
+  const initialFeeders = useRef(feeders).current;
+
+  const html = React.useMemo(() => {
+    return buildMapHTML(initialFeeders, isDark);
+  }, [isDark]);
+
+  const selectedFeeder = feeders.find((f) => f.id === selectedFeederId) || null;
 
   const handleMessage = useCallback((event: any) => {
     try {
       const data = JSON.parse(event.nativeEvent.data);
       if (data.type === 'select') {
-        const feeder = feeders.find((f) => f.id === data.id);
-        if (feeder) setSelectedFeeder(feeder);
+        setSelectedFeederId(data.id);
       } else if (data.type === 'deselect') {
-        setSelectedFeeder(null);
+        setSelectedFeederId(null);
       }
     } catch (e) {}
-  }, [feeders]);
+  }, []);
 
-  const html = buildMapHTML(feeders, isDark);
+  const handleRoutePress = () => {
+    if (selectedFeeder) {
+      setSelectedFeederId(null);
+      router.push({
+        pathname: '/(tabs)/route',
+        params: { 
+          mapId: 'Woodlands_Zone1', 
+          destinationId: selectedFeeder.name 
+        }
+      });
+    }
+  };
+
+  const handleResetMap = () => {
+    setSelectedFeederId(null);
+    webviewRef.current?.injectJavaScript(`
+      map.flyTo([1.3521, 103.8198], 12, { duration: 1 }); 
+      true;
+    `);
+  };
 
   return (
     <View style={styles.container}>
@@ -151,7 +170,13 @@ export default function MapScreen() {
         scrollEnabled={false}
       />
 
-      {/* Legend */}
+      <TouchableOpacity 
+        style={[styles.resetBtn, isDark ? styles.darkCard : styles.lightCard]} 
+        onPress={handleResetMap}
+      >
+        <Ionicons name="locate" size={24} color={isDark ? '#E0E0E0' : '#444'} />
+      </TouchableOpacity>
+
       <View style={[styles.legend, isDark ? styles.darkCard : styles.lightCard]}>
         <Text style={[styles.legendTitle, isDark && styles.darkText]}>Fullness</Text>
         <View style={styles.legendRow}>
@@ -172,7 +197,6 @@ export default function MapScreen() {
         </View>
       </View>
 
-      {/* Feeder Detail Bottom Sheet */}
       {selectedFeeder && (
         <View style={[styles.bottomSheet, isDark ? styles.darkCard : styles.lightCard]}>
           <View style={styles.sheetHeader}>
@@ -180,12 +204,11 @@ export default function MapScreen() {
               <Text style={[styles.sheetTitle, isDark && styles.darkText]}>{selectedFeeder.name}</Text>
               <Text style={[styles.sheetSub, isDark && { color: '#aaa' }]}>{selectedFeeder.isAvailable ? '✅ Available' : '❌ Unavailable'}</Text>
             </View>
-            <TouchableOpacity onPress={() => setSelectedFeeder(null)} style={styles.closeBtn}>
+            <TouchableOpacity onPress={() => setSelectedFeederId(null)} style={styles.closeBtn}>
               <Ionicons name="close" size={22} color={isDark ? '#aaa' : '#666'} />
             </TouchableOpacity>
           </View>
 
-          {/* Fullness Bar */}
           <View style={styles.fullnessSection}>
             <Text style={[styles.fullnessLabel, isDark && styles.darkText]}>Fullness</Text>
             <View style={styles.fullnessBarBg}>
@@ -196,7 +219,7 @@ export default function MapScreen() {
 
           <Text style={[styles.updatedText]}>Last updated: {selectedFeeder.lastUpdated}</Text>
 
-          <TouchableOpacity style={styles.routeBtn}>
+          <TouchableOpacity style={styles.routeBtn} onPress={handleRoutePress}>
             <Ionicons name="navigate" size={20} color="white" />
             <Text style={styles.routeBtnText}>Route Here</Text>
           </TouchableOpacity>
@@ -207,127 +230,44 @@ export default function MapScreen() {
 }
 
 const styles = StyleSheet.create({
-  container: {
-    flex: 1,
-  },
-  map: {
-    flex: 1,
+  container: { flex: 1 },
+  map: { flex: 1 },
+  resetBtn: {
+    position: 'absolute', top: 50, left: 12, width: 44, height: 44, borderRadius: 22,
+    alignItems: 'center', justifyContent: 'center', elevation: 5,
+    shadowColor: '#000', shadowOffset: { width: 0, height: 2 },
+    shadowOpacity: 0.25, shadowRadius: 3.84,
   },
   legend: {
-    position: 'absolute',
-    top: 50,
-    right: 12,
-    padding: 10,
-    borderRadius: 12,
-    elevation: 5,
-    shadowColor: '#000',
-    shadowOffset: { width: 0, height: 2 },
-    shadowOpacity: 0.15,
-    shadowRadius: 4,
+    position: 'absolute', top: 50, right: 12, padding: 10, borderRadius: 12,
+    elevation: 5, shadowColor: '#000', shadowOffset: { width: 0, height: 2 },
+    shadowOpacity: 0.15, shadowRadius: 4,
   },
-  legendTitle: {
-    fontSize: 12,
-    fontWeight: '700',
-    marginBottom: 6,
-  },
-  legendRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    marginBottom: 3,
-  },
-  legendDot: {
-    width: 12,
-    height: 12,
-    borderRadius: 6,
-    marginRight: 6,
-  },
-  legendLabel: {
-    fontSize: 11,
-  },
-  lightCard: {
-    backgroundColor: 'white',
-  },
-  darkCard: {
-    backgroundColor: '#1E1E1E',
-  },
-  darkText: {
-    color: '#E0E0E0',
-  },
+  legendTitle: { fontSize: 12, fontWeight: '700', marginBottom: 6 },
+  legendRow: { flexDirection: 'row', alignItems: 'center', marginBottom: 3 },
+  legendDot: { width: 12, height: 12, borderRadius: 6, marginRight: 6 },
+  legendLabel: { fontSize: 11 },
+  lightCard: { backgroundColor: 'white' },
+  darkCard: { backgroundColor: '#1E1E1E' },
+  darkText: { color: '#E0E0E0' },
   bottomSheet: {
-    position: 'absolute',
-    bottom: 10,
-    left: 12,
-    right: 12,
-    padding: 18,
-    borderRadius: 20,
-    elevation: 10,
-    shadowColor: '#000',
-    shadowOffset: { width: 0, height: -3 },
-    shadowOpacity: 0.2,
-    shadowRadius: 10,
+    position: 'absolute', bottom: 10, left: 12, right: 12, padding: 18,
+    borderRadius: 20, elevation: 10, shadowColor: '#000',
+    shadowOffset: { width: 0, height: -3 }, shadowOpacity: 0.2, shadowRadius: 10,
   },
-  sheetHeader: {
-    flexDirection: 'row',
-    alignItems: 'flex-start',
-    marginBottom: 12,
-  },
-  sheetTitle: {
-    fontSize: 18,
-    fontWeight: 'bold',
-  },
-  sheetSub: {
-    fontSize: 13,
-    color: '#666',
-    marginTop: 2,
-  },
-  closeBtn: {
-    padding: 4,
-  },
-  fullnessSection: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    marginBottom: 8,
-  },
-  fullnessLabel: {
-    fontSize: 14,
-    fontWeight: '600',
-    marginRight: 10,
-  },
-  fullnessBarBg: {
-    flex: 1,
-    height: 8,
-    backgroundColor: '#E0E0E0',
-    borderRadius: 4,
-    overflow: 'hidden',
-  },
-  fullnessBarFill: {
-    height: '100%',
-    borderRadius: 4,
-  },
-  fullnessPercent: {
-    fontSize: 16,
-    fontWeight: 'bold',
-    marginLeft: 10,
-    width: 45,
-    textAlign: 'right',
-  },
-  updatedText: {
-    fontSize: 12,
-    color: '#888',
-    marginBottom: 12,
-  },
+  sheetHeader: { flexDirection: 'row', alignItems: 'flex-start', marginBottom: 12 },
+  sheetTitle: { fontSize: 18, fontWeight: 'bold' },
+  sheetSub: { fontSize: 13, color: '#666', marginTop: 2 },
+  closeBtn: { padding: 4 },
+  fullnessSection: { flexDirection: 'row', alignItems: 'center', marginBottom: 8 },
+  fullnessLabel: { fontSize: 14, fontWeight: '600', marginRight: 10 },
+  fullnessBarBg: { flex: 1, height: 8, backgroundColor: '#E0E0E0', borderRadius: 4, overflow: 'hidden' },
+  fullnessBarFill: { height: '100%', borderRadius: 4 },
+  fullnessPercent: { fontSize: 16, fontWeight: 'bold', marginLeft: 10, width: 45, textAlign: 'right' },
+  updatedText: { fontSize: 12, color: '#888', marginBottom: 12 },
   routeBtn: {
-    backgroundColor: '#FF8A65',
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'center',
-    padding: 14,
-    borderRadius: 14,
+    backgroundColor: '#FF8A65', flexDirection: 'row', alignItems: 'center',
+    justifyContent: 'center', padding: 14, borderRadius: 14,
   },
-  routeBtnText: {
-    color: 'white',
-    fontSize: 16,
-    fontWeight: 'bold',
-    marginLeft: 8,
-  },
+  routeBtnText: { color: 'white', fontSize: 16, fontWeight: 'bold', marginLeft: 8 },
 });
